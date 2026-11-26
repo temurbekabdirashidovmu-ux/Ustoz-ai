@@ -51,6 +51,11 @@ export function createGateway({upstream, publicOrigin, secret, fetcher = fetch, 
     const url = new URL(req.url,origin);
     if(url.origin !== origin) return send(400,'Noto‘g‘ri so‘rov.');
     const jar = cookies(req.headers.cookie);
+    // Direct visits to the home page ask for a fresh login, while normal in-app navigation and callbacks stay intact.
+    if(req.method==='GET' && url.pathname==='/' && !url.search && req.headers['sec-fetch-mode']==='navigate' && ['none','cross-site','same-site'].includes(req.headers['sec-fetch-site'])){
+      const next=googleEnabled||emailEnabled?loginPath:'/signin-with-chatgpt';
+      return redirect(next+'?return_to='+encodeURIComponent('/?entered=1'),{'Set-Cookie':[cookie(SESSION,'',0),cookie(PENDING,'',0),cookie(GOOGLE_PENDING,'',0),cookie(EMAIL_PENDING,'',0),cookie('ziyo_email','',0),cookie('ziyo_login_user','',0)],'X-Robots-Tag':'noindex,nofollow'});
+    }
     if(url.pathname==='/auth/email'||url.pathname==='/auth/email/send'||url.pathname==='/auth/email/verify') {
       const authHeaders={'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'strict-origin-when-cross-origin','X-Robots-Tag':'noindex,nofollow'};
       const returnTo=safeReturnPath(url.searchParams.get('return_to')||'/');
