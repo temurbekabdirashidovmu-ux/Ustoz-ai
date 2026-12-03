@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 const runtime = env as unknown as { DB: D1Database; OWNER_EMAIL: string; CREDENTIAL_ENCRYPTION_KEY: string };
-export const MODEL='gemini-3.5-flash-lite';
+export const MODEL='gemini-3.8-flash';
 export const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 export const ownerEmail=()=>runtime.OWNER_EMAIL?.trim().toLowerCase()||'';
 export function owner(req:Request){return Boolean(ownerEmail())&&req.headers.get('oai-authenticated-user-email')?.trim().toLowerCase()===ownerEmail()&&Boolean(req.headers.get('oai-authenticated-user-id'));}
