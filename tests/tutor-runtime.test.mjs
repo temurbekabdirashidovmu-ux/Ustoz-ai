@@ -37,3 +37,27 @@ test('malformed response triggers fallback',async()=>{
  const result=await runTutor({...base,fetcher:async()=>++calls===1?new Response('not JSON'):Response.json({output_text:'Answer'})});
  assert.equal(result.ok,true);assert.equal(calls,2);
 });
+
+test('free-tier mode never requests paid grounding',async()=>{
+ let sent;
+ const result=await runTutor({...base,webSearch:true,fetcher:async(_url,options)=>{
+  sent=JSON.parse(options.body);
+  return Response.json({output_text:'Answer'});
+ }});
+ assert.equal(result.ok,true);
+ assert.equal(result.searchUnavailable,true);
+ assert.equal(sent.model,base.model);
+ assert.equal('tools' in sent,false);
+});
+test('explicitly allowed grounding failure retries the stronger model without search',async()=>{
+ const sent=[];
+ const result=await runTutor({...base,webSearch:true,allowSearch:true,fetcher:async(_url,options)=>{
+  sent.push(JSON.parse(options.body));
+  return sent.length===1?Response.json({error:'unavailable'},{status:403}):Response.json({output_text:'Answer'});
+ }});
+ assert.equal(result.ok,true);
+ assert.equal(result.model,base.model);
+ assert.equal(result.searchUnavailable,true);
+ assert.equal(sent[0].tools[0].type,'google_search');
+ assert.equal('tools' in sent[1],false);
+});
