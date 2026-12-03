@@ -10,9 +10,9 @@ function teacherSafeSources(value){
 }
 function teacherEvidenceMarkup(m,index){
  if(m.role!=='teacher'||!m.searchEnabled)return '';
- if(m.searchUnavailable)return '<div class="small mt-2 border-top pt-2"><strong>Avtomatik Google qidiruvi tasdiqlanmadi yoki o‘chirilgan.</strong><p class="mb-1">Bu javob internetdan tekshirilmagan. Google natijalarini bepul ochishingiz mumkin:</p><a class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?q='+encodeURIComponent(String(m.searchQuery||'').slice(0,1000))+'">🌐 Google’da bepul qidirish ↗</a></div>';
+ if(m.searchUnavailable)return '<div class="small mt-2 border-top pt-2"><strong>Avtomatik qidiruvda mos manba topilmadi.</strong><p class="mb-1">Bu javob internetdan tasdiqlanmagan. AI mavjud bilimlari asosida javob berdi.</p></div>';
  const sources=teacherSafeSources(m.sources);
- return '<div class="small mt-2 border-top pt-2"><strong>'+ (m.webSearchUsed?'🌐 Google Search manbalari':'Internet qidiruvi yoqilgan · bu javobda manba qaytmadi')+'</strong>'+(sources.length?'<ol class="mt-2 mb-1">'+sources.map(s=>'<li><a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(s.url)+'">'+escapeHtml(s.title)+'</a></li>').join('')+'</ol>':'')+'</div><div class="teacher-search-suggestions" data-message-index="'+index+'"></div>';
+ return '<div class="small mt-2 border-top pt-2"><strong>'+ (m.webSearchUsed?'🌐 AI topgan manbalar':'Avtomatik qidiruvda manba topilmadi')+'</strong>'+(sources.length?'<ol class="mt-2 mb-1">'+sources.map(s=>'<li><a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(s.url)+'">'+escapeHtml(s.title)+'</a></li>').join('')+'</ol>':'')+'</div><div class="teacher-search-suggestions" data-message-index="'+index+'"></div>';
 }
 function mountTeacherSuggestions(box,messages){
  box.querySelectorAll('.teacher-search-suggestions').forEach(host=>{
