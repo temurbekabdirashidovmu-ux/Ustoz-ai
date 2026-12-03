@@ -1,0 +1,19 @@
+name: ZIYOMAKON tutor verification
+on:
+  push:
+    branches: [ziyomakon-reliability-dec03]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  tutor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check hosting/server.mjs
+      - run: node --test tests/tutor-runtime.test.mjs hosting/gateway-streaming.test.mjs
