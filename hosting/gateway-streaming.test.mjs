@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import http from 'node:http';
+import { Readable } from 'node:stream';
 import { createGateway } from './server.mjs';
 
 async function withGateway(fetcher, run) {
@@ -9,7 +11,10 @@ async function withGateway(fetcher, run) {
   await once(server,'listening');
   const url = 'http://127.0.0.1:'+server.address().port;
   // Gateway validates the configured Host, independent of the ephemeral port.
-  const request = (path,options={})=>fetch(url+path,{...options,headers:{host:'127.0.0.1',...options.headers}});
+  const request = (path,options={})=>new Promise((resolve,reject)=>{
+    const req=http.request(url+path,{method:'GET',signal:options.signal,headers:{host:'127.0.0.1',...options.headers}},res=>resolve(new Response(Readable.toWeb(res),{status:res.statusCode,headers:res.headers})));
+    req.on('error',reject);req.end();
+  });
   try {await run(request);} finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 }
 test('AI SSE sends the first event before the upstream closes', {timeout:5000}, async()=>{
