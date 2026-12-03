@@ -1,4 +1,4 @@
-import {sameOrigin,getKey,takeQuota,json,MODEL} from '../../../lib/service';
+import {sameOrigin,getKey,takeQuota,json,MODEL,paidSearchEnabled} from '../../../lib/service';
 import {tutorEffort,needsFreshSearch} from '../../../lib/tutor-search.mjs';
 import {runTutor} from '../../../lib/tutor-runtime.mjs';
 export async function POST(req:Request){
@@ -14,7 +14,7 @@ export async function POST(req:Request){
   const key=await getKey();if(!key)return json({error:'AI hali sozlanmagan. Sayt egasi /sozlash sahifasida kalitni bir marta kiritsin.'},503);
   if(!await takeQuota())return json({error:'Saytning bugungi 100 ta AI so‘rov limiti tugadi. Ertaga qayta urinib ko‘ring.'},429);
   const webSearch=data.webSearch!==false&&needsFreshSearch(question);
-  const result=await runTutor({data,key,model:MODEL,webSearch});
+  const result=await runTutor({data,key,model:MODEL,webSearch,allowSearch:paidSearchEnabled()});
   if(!result.ok)return json({error:result.error},502);
   const {ok,...answer}=result;
   return json({...answer,thinkingLevel:answer.model===MODEL?tutorEffort(question):null,...(answer.searchUnavailable?{searchNotice:'Google qidiruvidan tasdiqlangan natija olinmadi. Javob internetdan tekshirilmagan.',searchQuery:question.slice(0,1000)}:{})});
