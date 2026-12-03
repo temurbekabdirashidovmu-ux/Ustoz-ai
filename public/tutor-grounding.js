@@ -10,7 +10,7 @@ function teacherSafeSources(value){
 }
 function teacherEvidenceMarkup(m,index){
  if(m.role!=='teacher'||!m.searchEnabled)return '';
- if(m.searchUnavailable)return '<div class="small mt-2 border-top pt-2"><strong>Avtomatik Google qidiruviga ruxsat yoki kvota yo‘q.</strong><p class="mb-1">Bu javob internetdan tekshirilmagan. Google natijalarini bepul ochishingiz mumkin:</p><a class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?q='+encodeURIComponent(String(m.searchQuery||'').slice(0,1000))+'">🌐 Google’da bepul qidirish ↗</a></div>';
+ if(m.searchUnavailable)return '<div class="small mt-2 border-top pt-2"><strong>Avtomatik Google qidiruvi tasdiqlanmadi yoki o‘chirilgan.</strong><p class="mb-1">Bu javob internetdan tekshirilmagan. Google natijalarini bepul ochishingiz mumkin:</p><a class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?q='+encodeURIComponent(String(m.searchQuery||'').slice(0,1000))+'">🌐 Google’da bepul qidirish ↗</a></div>';
  const sources=teacherSafeSources(m.sources);
  return '<div class="small mt-2 border-top pt-2"><strong>'+ (m.webSearchUsed?'🌐 Google Search manbalari':'Internet qidiruvi yoqilgan · bu javobda manba qaytmadi')+'</strong>'+(sources.length?'<ol class="mt-2 mb-1">'+sources.map(s=>'<li><a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(s.url)+'">'+escapeHtml(s.title)+'</a></li>').join('')+'</ol>':'')+'</div><div class="teacher-search-suggestions" data-message-index="'+index+'"></div>';
 }
