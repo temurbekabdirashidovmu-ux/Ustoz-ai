@@ -165,7 +165,11 @@ export function createGateway({upstream, publicOrigin, secret, fetcher = fetch, 
     forwarded.set('x-ziyomakon-proof',await signToken(secret,{purpose:'request',aud:backend,origin,iat:now,exp:now+45000,method:req.method,path:url.pathname+url.search,body:await hashBody(body),identity}));
     const response=await fetcher(backend+url.pathname+url.search,{method:req.method,headers:forwarded,body:unsafe?body:undefined,redirect:'manual',signal:AbortSignal.timeout(90000)});
     const out=new Headers(response.headers);
-    for(const name of ['content-length','content-encoding','transfer-encoding','connection','set-cookie','alt-svc'])out.delete(name);
+    for(const name of ['content-encoding','transfer-encoding','connection','set-cookie','alt-svc'])out.delete(name);
+    // Undici decodes compressed bodies and HTML is rewritten below. Preserve length only for unchanged, uncompressed PDF bytes, including 206 responses.
+    const pdfBinary = /^application\/pdf(?:\s*;|$)/i.test(response.headers.get('content-type')||'');
+    const coding = (response.headers.get('content-encoding')||'identity').toLowerCase().trim();
+    if(!pdfBinary || coding!=='identity')out.delete('content-length');
     out.set('Cache-Control','private, no-store');out.set('Vary','Cookie');out.set('Referrer-Policy','strict-origin-when-cross-origin');
     const location=out.get('location');
     if(location){const dest=new URL(location,backend);if(dest.origin===backend)out.set('Location',origin+dest.pathname+dest.search+dest.hash);}
@@ -176,6 +180,12 @@ export function createGateway({upstream, publicOrigin, secret, fetcher = fetch, 
     if(/text\/|application\/(?:json|javascript|xml)|image\/svg\+xml/.test(type))text=(await response.text()).replaceAll(backend,origin);
     if((googleEnabled||emailEnabled) && text!==undefined && type.includes('text/html'))text=text.replaceAll('/signin-with-chatgpt',loginPath).replaceAll('/signout-with-chatgpt','/auth/logout').replaceAll('ChatGPT hisobingiz',googleEnabled?'Google hisobingiz':'Gmail manzilingiz').replaceAll('ChatGPT hisobi',googleEnabled?'Google hisobi':'Gmail manzili').replaceAll('ChatGPT hisobing',googleEnabled?'Google hisobing':'Gmail manziling').replaceAll('ChatGPT orqali kirish',googleEnabled?'Google orqali kirish':'Gmail kodi bilan kirish');
     if(text!==undefined && type.includes('text/html'))text=compactNavigationPage(text,url.pathname);
+    // Provide a native download option without depending on PDF.js rendering.
+    const readerMatch=/^\/kitob\/([A-Za-z0-9_-]+)\/?$/.exec(url.pathname);
+    if(response.status===200 && text!==undefined && type.includes('text/html') && readerMatch && text.includes('id="canvas-wrap"')){
+      const pdfPath='/api/books/'+encodeURIComponent(readerMatch[1])+'/pdf';
+      text=text.replace('<div id="canvas-wrap">','<div style="display:flex;justify-content:center;gap:12px;padding:12px;flex-wrap:wrap"><a class="button secondary" href="'+pdfPath+'" target="_blank" rel="noopener">PDFni alohida ochish</a><a class="button secondary" href="'+pdfPath+'" download>PDF yuklab olish</a></div><div id="canvas-wrap">');
+    }
     if((googleEnabled||emailEnabled) && identity && url.pathname==='/profil' && text?.includes('id="profileForm"') && session.returnTo && session.returnTo!=='/profil') {
       const returnTo=safeReturnPath(session.returnTo);
       text=text.replace("location.href='/';",'location.href='+JSON.stringify(returnTo).replaceAll('<','\\u003c')+';');
