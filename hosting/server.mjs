@@ -47,7 +47,7 @@ const PENDING = '__Host-ziyo_pending';
 const GOOGLE_PENDING = '__Host-ziyo_google_pending';
 const EMAIL_PENDING = '__Host-ziyo_email_pending';
 const LIMIT = 27*1024*1024;
-const passHeaders = new Set(['accept','accept-language','content-type','range','if-range','if-none-match','if-modified-since','user-agent']);
+const passHeaders = new Set(['accept','accept-language','content-type','range','if-range','if-none-match','if-modified-since','user-agent','last-event-id']);
 const passCookies = new Set(['ziyo_email','ziyo_login_user']);
 export function cookies(header = '') {
   return Object.fromEntries(header.split(';').map(v=>v.trim().split(/=(.*)/s).slice(0,2)).filter(v=>v.length===2));
@@ -223,7 +223,9 @@ export function createGateway({upstream, publicOrigin, secret, fetcher = fetch, 
       }catch(error){console.error('Bundled PDF fallback failed',pdfMatch[1],error);}
     }
     const out=new Headers(response.headers);
-    for(const name of ['content-encoding','transfer-encoding','connection','set-cookie','alt-svc'])out.delete(name);
+    // Strip hop-by-hop headers, including names nominated by Connection.
+    for(const name of (out.get('connection')||'').split(',').map(v=>v.trim()).filter(Boolean))out.delete(name);
+    for(const name of ['content-encoding','transfer-encoding','connection','set-cookie','alt-svc','keep-alive','proxy-authenticate','proxy-authorization','te','trailer','upgrade'])out.delete(name);
     // Undici decodes compressed bodies and HTML is rewritten below. Preserve length only for unchanged, uncompressed PDF bytes, including 206 responses.
     const pdfBinary = /^application\/pdf(?:\s*;|$)/i.test(response.headers.get('content-type')||'');
     const coding = (response.headers.get('content-encoding')||'identity').toLowerCase().trim();
@@ -234,8 +236,12 @@ export function createGateway({upstream, publicOrigin, secret, fetcher = fetch, 
     const responseCookies=response.headers.getSetCookie?.()||[];
     const accepted=responseCookies.filter(v=>passCookies.has(v.split('=')[0])).map(v=>v.replace(/;\s*Domain=[^;]+/ig,'').replace(/;\s*Secure/ig,'')+'; Secure');
     const type=out.get('content-type')||'';
+    const eventStream=/^text\/event-stream(?:\s*;|$)/i.test(type);
+    if(eventStream){out.set('X-Accel-Buffering','no');out.set('Cache-Control','private, no-store, no-transform');}
+    // AI event streams must reach clients incrementally; response.text() would
+    // buffer the entire answer. HEAD and bodyless statuses must not be read.
     let text;
-    if(/text\/|application\/(?:json|javascript|xml)|image\/svg\+xml/.test(type))text=(await response.text()).replaceAll(backend,origin);
+    if(!eventStream&&req.method!=='HEAD'&&![204,304].includes(response.status)&&/text\/|application\/(?:json|javascript|xml)|image\/svg\+xml/.test(type))text=(await response.text()).replaceAll(backend,origin);
     if((googleEnabled||emailEnabled) && text!==undefined && type.includes('text/html'))text=text.replaceAll('/signin-with-chatgpt',loginPath).replaceAll('/signout-with-chatgpt','/auth/logout').replaceAll('ChatGPT hisobingiz',googleEnabled?'Google hisobingiz':'Gmail manzilingiz').replaceAll('ChatGPT hisobi',googleEnabled?'Google hisobi':'Gmail manzili').replaceAll('ChatGPT hisobing',googleEnabled?'Google hisobing':'Gmail manziling').replaceAll('ChatGPT orqali kirish',googleEnabled?'Google orqali kirish':'Gmail kodi bilan kirish');
     if(text!==undefined && type.includes('text/html'))text=compactNavigationPage(text,url.pathname);
     // Provide a native download option without depending on PDF.js rendering.
@@ -252,6 +258,7 @@ export function createGateway({upstream, publicOrigin, secret, fetcher = fetch, 
     const headerObject=Object.fromEntries(out);if(accepted.length)headerObject['set-cookie']=accepted;
     res.writeHead(response.status,headerObject);
     if(req.method==='HEAD'||[204,304].includes(response.status))return res.end();
+    if(eventStream)res.flushHeaders();
     if(text!==undefined)return res.end(text);
     if(response.body)await pipeline(Readable.fromWeb(response.body),res);else res.end();
   }
