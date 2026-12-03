@@ -29,7 +29,7 @@ test('authentication failure is not retried',async()=>{
  assert.ok(!JSON.stringify(result).includes('test-secret'));
 });
 test('failed search does not claim verification',async()=>{
- const result=await runTutor({...base,webSearch:true,fetcher:async()=>Response.json({output_text:'Answer'})});
+ const result=await runTutor({...base,webSearch:true,lookup:async()=>[],fetcher:async()=>Response.json({output_text:'Answer'})});
  assert.equal(result.searchUnavailable,true);
 });
 test('malformed response triggers fallback',async()=>{
@@ -40,7 +40,7 @@ test('malformed response triggers fallback',async()=>{
 
 test('free-tier mode never requests paid grounding',async()=>{
  let sent;
- const result=await runTutor({...base,webSearch:true,fetcher:async(_url,options)=>{
+ const result=await runTutor({...base,webSearch:true,lookup:async()=>[],fetcher:async(_url,options)=>{
   sent=JSON.parse(options.body);
   return Response.json({output_text:'Answer'});
  }});
@@ -60,4 +60,18 @@ test('explicitly allowed grounding failure retries the stronger model without se
  assert.equal(result.searchUnavailable,true);
  assert.equal(sent[0].tools[0].type,'google_search');
  assert.equal('tools' in sent[1],false);
+});
+
+test('automatic lookup supplies source extracts and displays source links',async()=>{
+ const sources=[{title:'Qora tuynuk',url:'https://uz.wikipedia.org/wiki/Qora_tuynuk',excerpt:'Fazo-vaqt hududi.',kind:'encyclopedia'}];
+ let sent;
+ const result=await runTutor({...base,webSearch:true,lookup:async()=>sources,fetcher:async(_url,options)=>{
+  sent=JSON.parse(options.body);
+  return Response.json({output_text:'Manba asosida javob'});
+ }});
+ assert.equal(result.ok,true);
+ assert.equal(result.webSearchUsed,true);
+ assert.equal(result.searchUnavailable,false);
+ assert.deepEqual(JSON.parse(sent.input).externalEvidence,sources);
+ assert.deepEqual(result.sources,[{title:sources[0].title,url:sources[0].url}]);
 });
