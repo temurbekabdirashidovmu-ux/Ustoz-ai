@@ -1,5 +1,7 @@
 import http from 'node:http';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {byteRange} from '../lib/book-validation.mjs';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
@@ -8,6 +10,37 @@ import {validGoogleClientId,verifyGoogleCredential,googleLoginPage,googlePrivacy
 import {legacyGoogleProfiles,googleGatewayIdentity} from './legacy-google-profiles.mjs';
 import {compactNavigationPage} from '../lib/navigation.mjs';
 import {createEmailLogin,createResendSender,emailLoginPage} from './email-login.mjs';
+
+// Local, reviewed PDFs provide a recovery path if upstream R2 loses a file.
+let curatedCache;
+function curatedPdf(id){
+  if(!curatedCache){
+    const manifest=JSON.parse(readFileSync(new URL('../lib/curated-manifest.json',import.meta.url),'utf8'));
+    const payload=JSON.parse(readFileSync(new URL('../public/_curated/books.json',import.meta.url),'utf8'));
+    curatedCache=new Map();
+    for(const entry of manifest){
+      const asset=payload.find(item=>item.id===entry.id&&item.hash===entry.hash);
+      if(!asset||typeof asset.base64!=='string')continue;
+      const bytes=Buffer.from(asset.base64,'base64');
+      if(bytes.length!==entry.size||bytes.subarray(0,5).toString()!=='%PDF-'||!bytes.subarray(-4096).includes(Buffer.from('%%EOF'))||createHash('sha256').update(bytes).digest('hex')!==entry.hash)continue;
+      curatedCache.set(entry.id,{entry,bytes});
+    }
+  }
+  return curatedCache.get(id);
+}
+function sendCuratedPdf(req,res,asset){
+  const {entry,bytes}=asset;
+  let range;
+  const etag='"'+entry.hash+'"';
+  const requested=req.headers['if-range']&&req.headers['if-range']!==etag?null:req.headers.range;
+  try{range=byteRange(requested,bytes.length);}catch{
+    res.writeHead(416,{'Content-Range':'bytes */'+bytes.length,'Accept-Ranges':'bytes','Cache-Control':'private, no-store'});return res.end();
+  }
+  const headers={'Content-Type':'application/pdf','Content-Disposition':"inline; filename=book.pdf; filename*=UTF-8''"+encodeURIComponent(entry.title+'.pdf'),'X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes','Cache-Control':'private, no-store','Vary':'Cookie','ETag':etag,'Content-Length':range?range.length:bytes.length};
+  if(range)headers['Content-Range']='bytes '+range.offset+'-'+range.end+'/'+bytes.length;
+  res.writeHead(range?206:200,headers);
+  return res.end(req.method==='HEAD'?undefined:range?bytes.subarray(range.offset,range.end+1):bytes);
+}
 
 const SESSION = '__Host-ziyo_render';
 const PENDING = '__Host-ziyo_pending';
@@ -164,6 +197,31 @@ export function createGateway({upstream, publicOrigin, secret, fetcher = fetch, 
     const now=Date.now();
     forwarded.set('x-ziyomakon-proof',await signToken(secret,{purpose:'request',aud:backend,origin,iat:now,exp:now+45000,method:req.method,path:url.pathname+url.search,body:await hashBody(body),identity}));
     const response=await fetcher(backend+url.pathname+url.search,{method:req.method,headers:forwarded,body:unsafe?body:undefined,redirect:'manual',signal:AbortSignal.timeout(90000)});
+    // Fail closed: a bundled PDF is served only if the upstream still
+    // lists the exact same published edition. Never expose an archived book.
+    const pdfMatch=/^\/api\/books\/(curated-[a-z0-9-]+)\/pdf$/.exec(url.pathname);
+    if(pdfMatch&&['GET','HEAD'].includes(req.method)&&[404,500,502,503,504].includes(response.status)){
+      try{
+        const asset=curatedPdf(pdfMatch[1]);
+        if(asset){
+          const query='/api/books?q='+encodeURIComponent(asset.entry.title);
+          const checkHeaders=new Headers(forwarded);
+          for(const key of ['range','if-range','if-none-match','if-modified-since'])checkHeaders.delete(key);
+          const at=Date.now();
+          checkHeaders.set('x-ziyomakon-proof',await signToken(secret,{purpose:'request',aud:backend,origin,iat:at,exp:at+45000,method:'GET',path:query,body:await hashBody(new Uint8Array()),identity}));
+          const check=await fetcher(backend+query,{method:'GET',headers:checkHeaders,redirect:'manual',signal:AbortSignal.timeout(12000)});
+          if(check.ok){
+            const data=await check.json();
+            if(Array.isArray(data.books)&&data.books.some(b=>b.id===asset.entry.id&&b.title===asset.entry.title&&b.author===asset.entry.author&&b.size===asset.entry.size)){
+              // The current catalog confirms this edition. The bundled bytes
+              // have also passed size, PDF markers and SHA-256 checks.
+              await response.body?.cancel().catch(()=>{});
+              return sendCuratedPdf(req,res,asset);
+            }
+          }
+        }
+      }catch(error){console.error('Bundled PDF fallback failed',pdfMatch[1],error);}
+    }
     const out=new Headers(response.headers);
     for(const name of ['content-encoding','transfer-encoding','connection','set-cookie','alt-svc'])out.delete(name);
     // Undici decodes compressed bodies and HTML is rewritten below. Preserve length only for unchanged, uncompressed PDF bytes, including 206 responses.
